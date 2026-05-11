@@ -1,0 +1,25 @@
+# ─────────────────────────────────────────────────────────────
+# MicroPulse Demo — Environment Configuration
+#
+# Fill in API keys AFTER registering services in the dashboard.
+# Fill in SMTP credentials for email alerts.
+# ─────────────────────────────────────────────────────────────
+
+# ── Service API Keys (from MicroPulse dashboard) ─────────────
+PAYMENT_API_KEY=YOUR_PAYEMENT_API_KEY
+CHECKOUT_API_KEY=YOUR_CHECKOUT_API_KEY
+INVENTORY_API_KEY=YOUR_INVENTORY_API_KEY
+GATEWAY_API_KEY=YOUR_API-GATEWAY_API_KEY
+RECO_API_KEY=YOUR_RECOMMENDATION-SERVICE_API_KEY
+AD_API_KEY=YOUR_AD-SERVICE_API_KEY
+NOTIF_API_KEY=YOUR_NOTIFICATION_SERVICE_API_KEY
+
+# ── Gmail SMTP (for alert emails) ────────────────────────────
+# Use your Gmail address and an App Password (NOT your login password).
+# How to get App Password:
+#   1. Go to https://myaccount.google.com/security
+#   2. Enable 2-Step Verification (required)
+#   3. Search "App passwords" → create one for "Mail"
+#   4. Paste the 16-character password below (no spaces)
+SMTP_USER=YOUR_EMAIL
+SMTP_PASSWORD=YOUR_PASSWORD

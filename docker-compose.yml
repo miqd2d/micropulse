@@ -1,0 +1,215 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────────────────────
+# MicroPulse — Complete Black Friday Demo Stack
+# SETUP: See README.md for full instructions
+# ─────────────────────────────────────────────────────────────
+
+services:
+
+  postgres:
+    image: postgres:15
+    container_name: micropulse_postgres
+    environment:
+      POSTGRES_DB:       micropulse
+      POSTGRES_USER:     micropulse
+      POSTGRES_PASSWORD: micropulse_secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U micropulse -d micropulse"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - micropulse_net
+
+  redis:
+    image: redis:7
+    container_name: micropulse_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - micropulse_net
+
+  backend:
+    build:
+      context: ./micropulse-backend
+      dockerfile: Dockerfile
+    container_name: micropulse_backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://micropulse:micropulse_secret@postgres:5432/micropulse
+      REDIS_URL:    redis://redis:6379
+      SECRET_KEY:   blackfriday-super-secret-jwt-key-change-in-production
+      FRONTEND_URL: http://localhost:5173
+      HEARTBEAT_TIMEOUT_SECONDS:    90
+      HEALTH_POLL_INTERVAL_SECONDS: 30
+      # ── SMTP (Gmail) — fill these in ─────────────────────────
+      SMTP_HOST:     smtp.gmail.com
+      SMTP_PORT:     "587"
+      SMTP_USER:     "${SMTP_USER:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - micropulse_net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./micropulse-frontend
+      dockerfile: Dockerfile
+    container_name: micropulse_frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    networks:
+      - micropulse_net
+    restart: unless-stopped
+
+  # ── Demo Microservices ──────────────────────────────────────
+  # restart: "no" is intentional — start.sh handles the 300s restart loop
+  # so Docker must NOT auto-restart immediately after pod_kill
+
+  payment-service:
+    build:
+      context: ./payment-service
+    container_name: demo_payment_service
+    environment:
+      MICROPULSE_BACKEND_URL: http://backend:8000
+      MICROPULSE_API_KEY:     "${PAYMENT_API_KEY:-PASTE_PAYMENT_SERVICE_API_KEY_HERE}"
+      SERVICE_NAME:           "Payment Service"
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      - backend
+    networks:
+      - micropulse_net
+    restart: "no"
+
+  checkout-service:
+    build:
+      context: ./checkout-service
+    container_name: demo_checkout_service
+    environment:
+      MICROPULSE_BACKEND_URL: http://backend:8000
+      MICROPULSE_API_KEY:     "${CHECKOUT_API_KEY:-PASTE_CHECKOUT_SERVICE_API_KEY_HERE}"
+      SERVICE_NAME:           "Checkout Service"
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      - backend
+    networks:
+      - micropulse_net
+    restart: "no"
+
+  inventory-service:
+    build:
+      context: ./inventory-service
+    container_name: demo_inventory_service
+    environment:
+      MICROPULSE_BACKEND_URL: http://backend:8000
+      MICROPULSE_API_KEY:     "${INVENTORY_API_KEY:-PASTE_INVENTORY_SERVICE_API_KEY_HERE}"
+      SERVICE_NAME:           "Inventory Service"
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      - backend
+    networks:
+      - micropulse_net
+    restart: "no"
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+    container_name: demo_api_gateway
+    environment:
+      MICROPULSE_BACKEND_URL: http://backend:8000
+      MICROPULSE_API_KEY:     "${GATEWAY_API_KEY:-PASTE_GATEWAY_API_KEY_HERE}"
+      SERVICE_NAME:           "API Gateway"
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      - backend
+    networks:
+      - micropulse_net
+    restart: "no"
+
+  # ── New Black Friday Services ───────────────────────────────
+  # Dependency chain:
+  #   recommendation-engine  ←  ad-service (product context for bids)
+  #   recommendation-engine  ←  notification-service (personalised emails)
+  # Kill recommendation-engine → ad-service + notification-service cascade to idle/unhealthy
+
+  recommendation-engine:
+    build:
+      context: ./recommendation-engine
+    container_name: demo_recommendation_engine
+    hostname: recommendation-engine
+    environment:
+      MICROPULSE_BACKEND_URL: http://backend:8000
+      MICROPULSE_API_KEY:     "${RECO_API_KEY:-PASTE_RECO_ENGINE_API_KEY_HERE}"
+      SERVICE_NAME:           "Recommendation Engine"
+    depends_on:
+      - backend
+    networks:
+      - micropulse_net
+    restart: "no"
+
+  ad-service:
+    build:
+      context: ./ad-service
+    container_name: demo_ad_service
+    environment:
+      MICROPULSE_BACKEND_URL: http://backend:8000
+      MICROPULSE_API_KEY:     "${AD_API_KEY:-PASTE_AD_SERVICE_API_KEY_HERE}"
+      SERVICE_NAME:           "Ad Service"
+      RECO_ENGINE_URL:        "http://recommendation-engine:9101"
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      - backend
+      - recommendation-engine
+    networks:
+      - micropulse_net
+    restart: "no"
+
+  notification-service:
+    build:
+      context: ./notification-service
+    container_name: demo_notification_service
+    environment:
+      MICROPULSE_BACKEND_URL: http://backend:8000
+      MICROPULSE_API_KEY:     "${NOTIF_API_KEY:-PASTE_NOTIFICATION_API_KEY_HERE}"
+      SERVICE_NAME:           "Notification Service"
+      RECO_ENGINE_URL:        "http://recommendation-engine:9101"
+    depends_on:
+      - backend
+      - recommendation-engine
+    networks:
+      - micropulse_net
+    restart: "no"
+
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  micropulse_net:
+    driver: bridge
